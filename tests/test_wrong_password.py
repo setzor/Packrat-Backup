@@ -123,7 +123,9 @@ def _questions(monkeypatch, answers):
 
 def test_job_finished_wrong_password_offers_recovery(window, monkeypatch):
     handled = []
-    monkeypatch.setattr(window, "_handle_wrong_password", lambda msg: handled.append(msg))
+    monkeypatch.setattr(
+        window, "_handle_wrong_password", lambda msg, retry=None: handled.append(msg)
+    )
     monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
 
     window.job.last_operation = "backup"
@@ -146,9 +148,11 @@ def test_recovery_stores_verified_password_and_retries(window, monkeypatch, tmp_
         lambda args, timeout=300, password="", options=None: (True, "{}", ""),
     )
     retried = []
-    monkeypatch.setattr(window, "start_backup", lambda: retried.append(True))
 
-    window._handle_wrong_password("Backup failed (exit 12): Fatal: wrong password or no key found")
+    window._handle_wrong_password(
+        "Backup failed (exit 12): Fatal: wrong password or no key found",
+        retry=lambda: retried.append(True),
+    )
 
     assert window.backend._password == "original-password"
     assert load_password() == "original-password"
@@ -169,9 +173,11 @@ def test_recovery_rejected_password_asks_again(window, monkeypatch):
         ),
     )
     retried = []
-    monkeypatch.setattr(window, "start_backup", lambda: retried.append(True))
 
-    window._handle_wrong_password("Backup failed (exit 12): Fatal: wrong password or no key found")
+    window._handle_wrong_password(
+        "Backup failed (exit 12): Fatal: wrong password or no key found",
+        retry=lambda: retried.append(True),
+    )
 
     assert retried == []
     assert window.backend._password == "stale-password"
@@ -209,3 +215,43 @@ def test_wizard_quiet_when_password_matches_or_repo_missing(window, monkeypatch)
     )
     window._warn_if_wizard_password_mismatch("any-password")
     assert questions == []
+
+
+def test_operation_finished_routes_wrong_password_to_recovery(window, monkeypatch):
+    handled = []
+    monkeypatch.setattr(
+        window, "_handle_wrong_password", lambda msg, retry=None: handled.append((msg, retry))
+    )
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
+    msg = "Snapshot listing failed (exit 12): Fatal: wrong password or no key found"
+    dry = "Backup preview failed (exit 12): Fatal: wrong password or no key found"
+    ls = "Snapshot contents listing failed (exit 12): Fatal: wrong password or no key found"
+
+    window._on_operation_finished("snapshots", False, msg)
+    window._on_operation_finished("dry-run", False, dry)
+    window._on_operation_finished("ls", False, ls)
+
+    assert [h[0] for h in handled] == [msg, dry, ls]
+    assert all(h[1] is not None for h in handled)
+
+    window._on_operation_finished("snapshots", False, "Snapshot listing failed (exit 1): boom")
+    assert len(handled) == 3
+
+
+def test_handle_wrong_password_runs_retry_after_accepted_password(window, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    _questions(monkeypatch, [QMessageBox.StandardButton.Yes])
+    monkeypatch.setattr(
+        QInputDialog, "getText", staticmethod(lambda *a, **k: ("original-password", True))
+    )
+    monkeypatch.setattr(
+        "packrat.backend.Restic.run",
+        lambda args, timeout=300, password="", options=None: (True, "{}", ""),
+    )
+    retried = []
+    window._handle_wrong_password(
+        "Backup failed (exit 12): Fatal: wrong password or no key found",
+        retry=lambda: retried.append(True),
+    )
+    assert window.backend._password == "original-password"
+    assert retried == [True]
