@@ -61,4 +61,3 @@ modules:
       - install -Dm644 io.github.setzor.PackratBackup.desktop /app/share/applications/io.github.setzor.PackratBackup.desktop
       - install -Dm644 io.github.setzor.PackratBackup.metainfo.xml /app/share/metainfo/io.github.setzor.PackratBackup.metainfo.xml
       - install -Dm644 icons/128x128/apps/io.github.setzor.PackratBackup.png /app/share/icons/hicolor/128x128/apps/io.github.setzor.PackratBackup.png
-      - install -Dm644 icons/scalable/apps/io.github.setzor.PackratBackup.svg /app/share/icons/hicolor/scalable/apps/io.github.setzor.PackratBackup.svg
