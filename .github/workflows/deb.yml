@@ -43,10 +43,20 @@ jobs:
         with:
           name: packrat-debian13-all
           path: artifacts/
-      - name: Upload to GitHub release (tags only)
-        if: github.ref_type == 'tag'
+
+  upload-release:
+    if: github.ref_type == 'tag'
+    needs: debian-deb
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: packrat-debian13-all
+          path: artifacts/
+      - name: Upload to GitHub release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${ secrets.GITHUB_TOKEN }
         run: |
           for i in $(seq 1 40); do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -54,4 +64,4 @@ jobs:
             fi
             sleep 30
           done
-          gh release upload "$GITHUB_REF_NAME" artifacts/*.deb --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$GITHUB_REF_NAME" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"
