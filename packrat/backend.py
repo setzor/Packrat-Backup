@@ -58,6 +58,10 @@ class BackupBackend(QObject):
 
     # ------------------------------------------------------------------ helpers
     def set_password(self, password: str) -> None:
+        if password != self._password:
+            # A changed password must re-probe the repository: the cached
+            # probe was made with the previous password.
+            self._repo_probe = None
         self._password = password
 
     def has_password(self) -> bool:
@@ -361,6 +365,28 @@ class BackupBackend(QObject):
             path = os.path.expanduser(self.settings.backend_cfg.local_path)
             return os.path.isdir(os.path.join(path, "keys"))
         return False
+
+    def verify_password(self, password: str) -> Tuple[bool, str]:
+        """Check a candidate password against the repository without caching.
+
+        Runs ``restic cat config`` with the given password. Returns
+        (ok, detail); detail is the cleaned stderr on failure, so callers can
+        tell a wrong password apart from a missing repository.
+        """
+        try:
+            repo = self.repo_location()
+        except BackendError as exc:
+            return False, str(exc)
+        try:
+            ok, _, stderr = Restic.run(
+                ["--repo", repo, "cat", "config"],
+                timeout=60,
+                password=password,
+                options=dict(self.cloud_options(), pack_size=None),
+            )
+        except (OSError, SubprocessError) as exc:
+            return False, str(exc)
+        return ok, _clean_stderr(stderr)
 
     def list_snapshots(self) -> None:
         self.restic.snapshots(self.repo_location(), self._password, options=self.cloud_options())

@@ -48,7 +48,7 @@ from .pages import (
     StoragePage,
 )
 from .passwords import load_password, store_password, validate_password
-from .restic import ResticProcessError, is_repo_missing
+from .restic import ResticProcessError, is_repo_missing, is_wrong_password
 from .scheduler import Scheduler, next_run_time
 from .settings import ScheduleMode, Settings, update_autostart
 from .snapshot_cache import (
@@ -224,10 +224,10 @@ class MainWindow(QMainWindow):
     def _ensure_password(self) -> bool:
         """Make sure the backend holds the repository password.
 
-        Applies the password from the system keyring/fallback file and, when
-        it cannot be read (e.g. KWallet unavailable after a system or Packrat
-        upgrade), offers to re-enter and re-store it instead of dead-ending
-        the user with no way to recover.
+        Applies the password from Packrat's own password file and, when it
+        cannot be read (e.g. the file was deleted or moved), offers to
+        re-enter and re-store it instead of dead-ending the user with no
+        way to recover.
         """
         if self.backend.has_password():
             return True
@@ -237,10 +237,8 @@ class MainWindow(QMainWindow):
         answer = QMessageBox.question(
             self,
             "Packrat Backup",
-            "Packrat could not read the backup password from your system "
-            "keyring (or its fallback file).\n\nThis can happen after a "
-            "system or Packrat upgrade, for example when KWallet is not "
-            "available.\n\nRe-enter your existing backup password to "
+            "Packrat could not read its stored backup password.\n\n"
+            "Re-enter your existing backup password to "
             "continue? This is the password chosen during the first-run "
             "setup; without it existing backups stay encrypted.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -248,6 +246,10 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return False
+        return self._prompt_and_store_password()
+
+    def _prompt_and_store_password(self) -> bool:
+        """Ask for the backup password, store it and hand it to the backend."""
         while True:
             password, ok = QInputDialog.getText(
                 self,
@@ -269,6 +271,71 @@ class MainWindow(QMainWindow):
             self.backend.set_password(password)
             return True
 
+    def _prompt_verified_password(self) -> bool:
+        """Prompt for the repository password and verify it against the repo.
+
+        Loops until the entered password opens the repository (or the user
+        cancels), then stores it and hands it to the backend. Used when the
+        stored password turned out not to match the existing repository.
+        """
+        while True:
+            password, ok = QInputDialog.getText(
+                self,
+                "Packrat Backup",
+                "Backup password (the one the existing backups were created with):",
+                QLineEdit.EchoMode.Password,
+            )
+            if not ok:
+                return False
+            error = validate_password(password)
+            if error:
+                QMessageBox.warning(self, "Packrat Backup", error)
+                continue
+            accepted, detail = self.backend.verify_password(password)
+            if not accepted and not is_repo_missing(detail):
+                retry = QMessageBox.question(
+                    self,
+                    "Packrat Backup",
+                    "That password could not open the backup repository either.\n\nTry again?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if retry != QMessageBox.StandardButton.Yes:
+                    return False
+                continue
+            store_password(password)
+            self.backend.set_password(password)
+            return True
+
+    def _handle_wrong_password(self, message: str) -> None:
+        """Guided recovery when the stored password cannot open the repository.
+
+        restic exit 12 ("wrong password or no key found") usually means the
+        password was changed after the repository was created — e.g. by
+        re-running the setup wizard with a different password. Offer to
+        re-enter the original password, verify it against the repository,
+        store it and retry the backup.
+        """
+        answer = QMessageBox.question(
+            self,
+            "Packrat Backup",
+            "The stored backup password cannot open the backup repository "
+            '("wrong password or no key found").\n\n'
+            "This usually means the password was changed after the repository "
+            "was created — for example by re-running the setup wizard with a "
+            "different password. Existing backups can only be opened with the "
+            "password they were created with.\n\n"
+            "Re-enter the correct backup password now?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            QMessageBox.warning(self, "Packrat Backup", message)
+            return
+        if self._prompt_verified_password():
+            self.tray.show_message("Packrat Backup", "Password accepted — restarting the backup.")
+            self.start_backup()
+
     def _run_first_run_wizard(self) -> None:
         from .wizard import FirstRunWizard
 
@@ -286,6 +353,7 @@ class MainWindow(QMainWindow):
         settings.backend_cfg.rclone_path = cfg["rclone_path"]
         store_password(result["password"])
         self.backend.set_password(result["password"])
+        self._warn_if_wizard_password_mismatch(result["password"])
         settings.schedule.mode = ScheduleMode(result["schedule"])
         settings.first_run_done = True
         settings.save()
@@ -296,6 +364,31 @@ class MainWindow(QMainWindow):
             self.backend.init_repository()
         except (BackendError, ResticProcessError) as exc:
             QMessageBox.warning(self, "Packrat Backup", f"Could not prepare repository: {exc}")
+
+    def _warn_if_wizard_password_mismatch(self, password: str) -> None:
+        """Warn when the wizard's password cannot open an existing repository.
+
+        Re-running the wizard with a different password does not re-encrypt
+        the repository; without this check the mismatch only surfaces as
+        "wrong password" on the next scheduled backup.
+        """
+        if not self.backend.is_configured():
+            return
+        accepted, detail = self.backend.verify_password(password)
+        if accepted or not is_wrong_password(detail):
+            return
+        answer = QMessageBox.question(
+            self,
+            "Packrat Backup",
+            "A backup repository already exists at the chosen destination, but "
+            "this password cannot open it — existing backups were encrypted "
+            "with a different password and stay locked.\n\n"
+            "Re-enter the original backup password now?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._prompt_verified_password()
 
     # ------------------------------------------------------------------ pages
     def _load_pages(self) -> None:
@@ -998,7 +1091,10 @@ class MainWindow(QMainWindow):
             # dry-run, snapshots and ls failures get context-specific UI in
             # _on_operation_finished; don't pop a second generic dialog here.
             if self.job.last_operation not in ("dry-run", "snapshots", "ls"):
-                QMessageBox.warning(self, "Packrat Backup", message)
+                if is_wrong_password(message):
+                    self._handle_wrong_password(message)
+                else:
+                    QMessageBox.warning(self, "Packrat Backup", message)
         else:
             self.tray.show_message("Packrat Backup", message)
 

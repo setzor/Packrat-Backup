@@ -77,7 +77,7 @@ def test_result_message_other_failures_unchanged():
     msg = _result_message(
         "backup", False, 1, "Fatal: wrong password or no key found", repo="rclone:x:y"
     )
-    assert msg.startswith("Backup complete failed (exit 1)")
+    assert msg.startswith("Backup failed (exit 1)")
     assert "wrong password" in msg
 
 
@@ -237,7 +237,7 @@ def test_snapshots_failure_repo_missing_shows_friendly_notice(window, monkeypatc
 def test_snapshots_failure_other_error_shows_single_modal(window, monkeypatch):
     warnings = _warnings(monkeypatch)
 
-    window._on_operation_finished("snapshots", False, "Snapshots listed failed (exit 1): boom")
+    window._on_operation_finished("snapshots", False, "Snapshot listing failed (exit 1): boom")
 
     assert len(warnings) == 1
     assert "Could not list snapshots" in warnings[0]
@@ -248,15 +248,15 @@ def test_job_finished_does_not_double_modal_for_handled_operations(window, monke
     warnings = _warnings(monkeypatch)
 
     window.job.last_operation = "dry-run"
-    window._on_job_finished(False, "Backup preview complete failed (exit 10): {...}")
+    window._on_job_finished(False, "Backup preview failed (exit 10): {...}")
     window.job.last_operation = "snapshots"
     window._on_job_finished(False, repo_missing_message("rclone:google-drive:packrat-backups"))
     window.job.last_operation = "ls"
-    window._on_job_finished(False, "Snapshot contents listed failed (exit 10): {...}")
+    window._on_job_finished(False, "Snapshot contents listing failed (exit 10): {...}")
     assert warnings == []
 
     window.job.last_operation = "backup"
-    window._on_job_finished(False, "Backup complete failed (exit 1): boom")
+    window._on_job_finished(False, "Backup failed (exit 1): boom")
     assert len(warnings) == 1
 
 
