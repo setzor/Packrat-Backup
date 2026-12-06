@@ -123,7 +123,9 @@ def _questions(monkeypatch, answers):
 
 def test_job_finished_wrong_password_offers_recovery(window, monkeypatch):
     handled = []
-    monkeypatch.setattr(window, "_handle_wrong_password", lambda msg: handled.append(msg))
+    monkeypatch.setattr(
+        window, "_handle_wrong_password", lambda msg, retry=None: handled.append(msg)
+    )
     monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
 
     window.job.last_operation = "backup"
@@ -146,9 +148,11 @@ def test_recovery_stores_verified_password_and_retries(window, monkeypatch, tmp_
         lambda args, timeout=300, password="", options=None: (True, "{}", ""),
     )
     retried = []
-    monkeypatch.setattr(window, "start_backup", lambda: retried.append(True))
 
-    window._handle_wrong_password("Backup failed (exit 12): Fatal: wrong password or no key found")
+    window._handle_wrong_password(
+        "Backup failed (exit 12): Fatal: wrong password or no key found",
+        retry=lambda: retried.append(True),
+    )
 
     assert window.backend._password == "original-password"
     assert load_password() == "original-password"
@@ -169,9 +173,11 @@ def test_recovery_rejected_password_asks_again(window, monkeypatch):
         ),
     )
     retried = []
-    monkeypatch.setattr(window, "start_backup", lambda: retried.append(True))
 
-    window._handle_wrong_password("Backup failed (exit 12): Fatal: wrong password or no key found")
+    window._handle_wrong_password(
+        "Backup failed (exit 12): Fatal: wrong password or no key found",
+        retry=lambda: retried.append(True),
+    )
 
     assert retried == []
     assert window.backend._password == "stale-password"
@@ -218,12 +224,14 @@ def test_operation_finished_routes_wrong_password_to_recovery(window, monkeypatc
     )
     monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
     msg = "Snapshot listing failed (exit 12): Fatal: wrong password or no key found"
+    dry = "Backup preview failed (exit 12): Fatal: wrong password or no key found"
+    ls = "Snapshot contents listing failed (exit 12): Fatal: wrong password or no key found"
 
     window._on_operation_finished("snapshots", False, msg)
-    window._on_operation_finished("dry-run", False, "Backup preview failed (exit 12): nope")
-    window._on_operation_finished("ls", False, "Snapshot contents listing failed (exit 12): nope")
+    window._on_operation_finished("dry-run", False, dry)
+    window._on_operation_finished("ls", False, ls)
 
-    assert [h[0] for h in handled] == [msg] + handled[1:]
+    assert [h[0] for h in handled] == [msg, dry, ls]
     assert all(h[1] is not None for h in handled)
 
     window._on_operation_finished("snapshots", False, "Snapshot listing failed (exit 1): boom")
