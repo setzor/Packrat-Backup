@@ -5,6 +5,10 @@ sdk: org.kde.Sdk
 
 command: packrat
 
+# The metainfo is installed as-is; skip appstreamcli compose (repo catalogue
+# metadata is not needed for a downloadable .flatpak bundle).
+appstream-compose: false
+
 finish-args:
   - --socket=wayland
   - --socket=fallback-x11
