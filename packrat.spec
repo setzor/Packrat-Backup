@@ -1,5 +1,5 @@
 Name:           packrat
-Version:        0.4.5
+Version:        0.4.6
 Release:        1%{?dist}
 Summary:        A KDE Plasma/Qt native backup application with OneDrive/Google Drive support
 Packager:       setzor <setzor@users.noreply.github.com>
@@ -73,6 +73,8 @@ appstream-util validate-relax %{buildroot}%{_metainfodir}/io.github.setzor.Packr
 
 
 %changelog
+* Sat Dec 06 2026 Packrat Backup contributors <setzor@users.noreply.github.com> - 0.4.6-1
+- Release assets (RPM, DEB, AppImage) are now uploaded to the GitHub release automatically on tag push, and a Flatpak bundle is built and attached the same way (PR #117)
 * Sat Dec 06 2026 Packrat Backup contributors <setzor@users.noreply.github.com> - 0.4.5-1
 - Wrong-password (exit 12) failures are now human-readable and every operation offers to re-enter the original password, verified against the repository, then retries (PR #115, PR #116)
 - Packrat manages its own password file (0600) instead of depending on KWallet; the keyring is only an optional mirror (PR #115)

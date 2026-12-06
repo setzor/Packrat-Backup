@@ -3,6 +3,7 @@ name: DEB
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 

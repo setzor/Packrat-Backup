@@ -1,3 +1,9 @@
+packrat (0.4.6-1) unstable; urgency=medium
+
+  * Release assets (RPM, DEB, AppImage) are now uploaded to the GitHub release automatically on tag push, and a Flatpak bundle is built and attached the same way (PR #117)
+
+ -- Packrat Backup contributors <setzor@users.noreply.github.com>  Sat, 06 Dec 2026 11:00:00 +0000
+
 packrat (0.4.5-1) unstable; urgency=medium
 
   * Wrong-password (exit 12) failures are now human-readable and every operation offers to re-enter the original password, verified against the repository, then retries (PR #115, PR #116)
