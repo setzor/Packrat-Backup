@@ -30,6 +30,9 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.5" date="2026-12-06">
+      <description><p>Password-recovery release: a wrong backup password (restic exit 12) now shows a clear, human-readable error on every operation — backup, preview, restore, snapshot browsing — and offers to re-enter the original password, verified against the repository before it is stored, then automatically retries. Packrat also manages its own password file (readable only by you) instead of depending on the system keyring, so a locked or missing KWallet can no longer break backups. Also included: graceful handling of a missing repository on preview and restore, a clear fail-fast message for password-protected rclone configs, change detection skipped on the first backup, and a missed-backup badge based on actual scheduled slots.</p></description>
+    </release>
     <release version="0.4.4" date="2026-11-14">
       <description><p>Recovery and polish release: when the backup password can no longer be read from the system keyring (for example after an upgrade), Packrat now offers to re-enter it directly from the error dialog, and the first-run setup wizard can be re-run any time from Preferences or with "packrat --wizard". A stale tray process left running after a package upgrade is now detected and a one-click restart is offered. The Restore page snapshot table gains resizable columns and click-to-sort headers, with numeric sorting for snapshot size.</p></description>
     </release>

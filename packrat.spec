@@ -1,5 +1,5 @@
 Name:           packrat
-Version:        0.4.4
+Version:        0.4.5
 Release:        1%{?dist}
 Summary:        A KDE Plasma/Qt native backup application with OneDrive/Google Drive support
 Packager:       setzor <setzor@users.noreply.github.com>
@@ -73,6 +73,13 @@ appstream-util validate-relax %{buildroot}%{_metainfodir}/io.github.setzor.Packr
 
 
 %changelog
+* Sat Dec 06 2026 Packrat Backup contributors <setzor@users.noreply.github.com> - 0.4.5-1
+- Wrong-password (exit 12) failures are now human-readable and every operation offers to re-enter the original password, verified against the repository, then retries (PR #115, PR #116)
+- Packrat manages its own password file (0600) instead of depending on KWallet; the keyring is only an optional mirror (PR #115)
+- Handle a missing backup repository gracefully on preview and restore (PR #111)
+- Fail fast with a clear message when the rclone config is password-protected (PR #112)
+- Skip change detection on the first backup into a repository (PR #113)
+- Base the overview missed-backup badge on actual scheduled slots (PR #114)
 * Mon Oct 20 2026 Packrat Backup contributors <setzor@users.noreply.github.com> - 0.4.4-1
 - Recover gracefully when the stored backup password cannot be read: re-enter it from the error dialog, re-run the setup wizard from Preferences or with packrat --wizard (PR #108)
 - Detect a stale tray process after a package upgrade and offer a one-click restart (issue #104, PR #109)
