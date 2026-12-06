@@ -238,7 +238,7 @@ def test_result_message_includes_accumulated_stderr_detail():
 
     stderr = "\x1b[31mFatal:\x1b[0m some transfer failure\n"
     msg = _result_message("prune", False, 11, stderr)
-    assert "Cleanup complete failed (exit 11)" in msg
+    assert "Cleanup failed (exit 11)" in msg
     assert "some transfer failure" in msg
     assert "\x1b" not in msg
 
@@ -246,7 +246,7 @@ def test_result_message_includes_accumulated_stderr_detail():
 def test_result_message_detail_survives_empty_drained_pipe():
     from packrat.restic import _result_message
 
-    assert _result_message("prune", False, 11, "") == "Cleanup complete failed (exit 11)"
+    assert _result_message("prune", False, 11, "") == "Cleanup failed (exit 11)"
 
 
 def test_stderr_progress_lines_are_ansi_cleaned():

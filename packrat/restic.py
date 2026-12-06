@@ -665,6 +665,30 @@ def repo_missing_message(repo: str = "") -> str:
     return f"No backup repository exists{where} yet — run a backup first to create one."
 
 
+def is_wrong_password(text: str) -> bool:
+    """True when restic's output means the repository password is wrong (exit 12).
+
+    Matches the raw wording ("Fatal: wrong password or no key found") in both
+    plain stderr and the exit_error JSON blob, as well as already-built
+    messages, so callers can classify either form.
+    """
+    lowered = (text or "").lower()
+    return "wrong password" in lowered or "no key found" in lowered
+
+
+_FAILURE_LABELS = {
+    "init": "Repository initialisation",
+    "backup": "Backup",
+    "dry-run": "Backup preview",
+    "verify": "Backup verification",
+    "snapshots": "Snapshot listing",
+    "ls": "Snapshot contents listing",
+    "restore": "Restore",
+    "prune": "Cleanup",
+    "check": "Integrity check",
+}
+
+
 def _result_message(
     operation: str, success: bool, exit_code: int, stderr: str, repo: str = ""
 ) -> str:
@@ -686,8 +710,8 @@ def _result_message(
         return repo_missing_message(repo)
     if is_config_locked(stderr):
         return config_locked_message()
-    detail = _clean_stderr(stderr)
-    base = f"{generic.get(operation, 'Operation')} failed (exit {exit_code})"
+    detail = _extract_exit_warning(stderr) or _clean_stderr(stderr)
+    base = f"{_FAILURE_LABELS.get(operation, 'Operation')} failed (exit {exit_code})"
     return f"{base}: {detail}" if detail else base
 
 
