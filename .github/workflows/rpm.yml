@@ -53,6 +53,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # the Fedora container has no gh CLI; bootstrap a static binary
+          curl -sSL -o /tmp/gh.tar.gz https://github.com/cli/cli/releases/download/v2.70.0/gh_2.70.0_linux_amd64.tar.gz
+          tar -xzf /tmp/gh.tar.gz -C /tmp
+          export PATH="/tmp/gh_2.70.0_linux_amd64/bin:$PATH"
           for i in $(seq 1 40); do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               break
