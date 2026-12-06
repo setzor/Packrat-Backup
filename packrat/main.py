@@ -307,14 +307,14 @@ class MainWindow(QMainWindow):
             self.backend.set_password(password)
             return True
 
-    def _handle_wrong_password(self, message: str) -> None:
+    def _handle_wrong_password(self, message: str, retry=None) -> None:
         """Guided recovery when the stored password cannot open the repository.
 
         restic exit 12 ("wrong password or no key found") usually means the
         password was changed after the repository was created — e.g. by
-        re-running the setup wizard with a different password. Offer to
-        re-enter the original password, verify it against the repository,
-        store it and retry the backup.
+        re-running the setup wizard with a different password. Always offer
+        to re-enter the original password, verify it against the repository
+        and store it; ``retry`` (when given) re-runs the failed operation.
         """
         answer = QMessageBox.question(
             self,
@@ -333,8 +333,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Packrat Backup", message)
             return
         if self._prompt_verified_password():
-            self.tray.show_message("Packrat Backup", "Password accepted — restarting the backup.")
-            self.start_backup()
+            self.tray.show_message("Packrat Backup", "Password accepted.")
+            if retry is not None:
+                retry()
 
     def _run_first_run_wizard(self) -> None:
         from .wizard import FirstRunWizard
@@ -789,7 +790,10 @@ class MainWindow(QMainWindow):
             self.overview_page.set_previewing(False)
             if not success:
                 self.overview_page.clear_preview()
-                QMessageBox.warning(self, "Packrat Backup", f"Backup preview failed: {message}")
+                if is_wrong_password(message):
+                    self._handle_wrong_password(message, retry=self.start_preview)
+                else:
+                    QMessageBox.warning(self, "Packrat Backup", f"Backup preview failed: {message}")
             return
         if operation == "snapshots" and not success:
             self.restore_page.set_loading(False)
@@ -805,13 +809,19 @@ class MainWindow(QMainWindow):
                     "Run a backup first (Overview page), or check the destination "
                     "folder on the Storage page."
                 )
+            elif is_wrong_password(message):
+                self._handle_wrong_password(message, retry=self.refresh_snapshots)
             else:
                 QMessageBox.warning(self, "Packrat Backup", f"Could not list snapshots: {message}")
         elif operation == "ls" and not success:
             snapshot_id = self._ls_snapshot_id
             self._ls_snapshot_id = ""
             browser = self._browser
-            if browser is not None and browser.snapshot_id() == snapshot_id:
+            if is_wrong_password(message):
+                self._handle_wrong_password(
+                    message, retry=lambda: self._list_snapshot_files(snapshot_id)
+                )
+            elif browser is not None and browser.snapshot_id() == snapshot_id:
                 browser.set_error(f"Could not list snapshot contents: {message}")
 
     def _on_browse_snapshot(self, snapshot_id: str, snapshot_time: str) -> None:
@@ -1092,7 +1102,7 @@ class MainWindow(QMainWindow):
             # _on_operation_finished; don't pop a second generic dialog here.
             if self.job.last_operation not in ("dry-run", "snapshots", "ls"):
                 if is_wrong_password(message):
-                    self._handle_wrong_password(message)
+                    self._handle_wrong_password(message, retry=self.start_backup)
                 else:
                     QMessageBox.warning(self, "Packrat Backup", message)
         else:
