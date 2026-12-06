@@ -1,0 +1,44 @@
+name: FLATPAK
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  flatpak:
+    name: Build and upload Flatpak bundle
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flatpak and flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+
+      - name: Install KDE runtime and SDK
+        run: |
+          sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y flathub org.kde.Platform//6.8 org.kde.Sdk//6.8
+
+      - name: Build flatpak bundle
+        run: |
+          flatpak-builder --force-clean --repo=flatpak-repo build-dir flatpak/io.github.setzor.PackratBackup.yml
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            flatpak-repo "Packrat-Backup_${{ github.ref_name }}.flatpak" io.github.setzor.PackratBackup
+
+      - name: Upload flatpak to release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in $(seq 1 40); do
+            if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 30
+          done
+          gh release upload "$GITHUB_REF_NAME" "Packrat-Backup_${{ github.ref_name }}.flatpak" --clobber --repo "$GITHUB_REPOSITORY"
