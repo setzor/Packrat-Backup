@@ -225,7 +225,8 @@ class _PasswordPage(QWizardPage):
         layout = QVBoxLayout(self)
         intro = QLabel(
             "Backups are encrypted end to end. This password is required "
-            "to restore your files, and it is stored in your system keyring."
+            "to restore your files. Packrat stores it itself in your config "
+            "folder, readable only by you — no system keyring needed."
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)

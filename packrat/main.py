@@ -224,10 +224,10 @@ class MainWindow(QMainWindow):
     def _ensure_password(self) -> bool:
         """Make sure the backend holds the repository password.
 
-        Applies the password from the system keyring/fallback file and, when
-        it cannot be read (e.g. KWallet unavailable after a system or Packrat
-        upgrade), offers to re-enter and re-store it instead of dead-ending
-        the user with no way to recover.
+        Applies the password from Packrat's own password file and, when it
+        cannot be read (e.g. the file was deleted or moved), offers to
+        re-enter and re-store it instead of dead-ending the user with no
+        way to recover.
         """
         if self.backend.has_password():
             return True
@@ -237,10 +237,8 @@ class MainWindow(QMainWindow):
         answer = QMessageBox.question(
             self,
             "Packrat Backup",
-            "Packrat could not read the backup password from your system "
-            "keyring (or its fallback file).\n\nThis can happen after a "
-            "system or Packrat upgrade, for example when KWallet is not "
-            "available.\n\nRe-enter your existing backup password to "
+            "Packrat could not read its stored backup password.\n\n"
+            "Re-enter your existing backup password to "
             "continue? This is the password chosen during the first-run "
             "setup; without it existing backups stay encrypted.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
