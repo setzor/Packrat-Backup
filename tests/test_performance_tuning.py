@@ -92,9 +92,12 @@ def test_backup_launch_passes_cloud_options(qapp, monkeypatch):
     )
     launched = {}
 
-    def fake_backup(self, repo, password, folders, excludes, dry_run=False, options=None):
+    def fake_backup(
+        self, repo, password, folders, excludes, dry_run=False, options=None, compression="auto"
+    ):
         launched["repo"] = repo
         launched["options"] = options
+        launched["compression"] = compression
 
     monkeypatch.setattr(ResticRunner, "backup", fake_backup)
     backend.run_backup()

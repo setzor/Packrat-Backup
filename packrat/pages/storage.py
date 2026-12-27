@@ -5,15 +5,17 @@ from __future__ import annotations
 import os
 from typing import Optional
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QComboBox,
+    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
     QRadioButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -30,6 +32,7 @@ from ..settings import Backend
 
 class StoragePage(QWidget):
     changed = pyqtSignal()
+    stats_refresh_requested = pyqtSignal()
 
     def __init__(
         self,
@@ -38,9 +41,19 @@ class StoragePage(QWidget):
     ) -> None:
         super().__init__(parent)
         self._rclone = rclone
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        content = QWidget()
+        root = QVBoxLayout(content)
         root.setContentsMargins(24, 24, 24, 24)
         root.setSpacing(16)
+        scroll = QScrollArea()
+        scroll.setWidget(content)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        outer.addWidget(scroll)
 
         title = QLabel("Where to store your backups")
         title.setStyleSheet("font-size: 18px; font-weight: 600;")
@@ -90,6 +103,56 @@ class StoragePage(QWidget):
         self._help_label.setStyleSheet("color: #555;")
         remote_layout.addWidget(self._help_label)
         root.addWidget(remote_box)
+
+        compression_box = QGroupBox("Compression")
+        compression_layout = QHBoxLayout(compression_box)
+        compression_layout.addWidget(QLabel("Restic compression:"))
+        self._compression_combo = QComboBox()
+        self._compression_combo.addItem("Automatic (recommended)", "auto")
+        self._compression_combo.addItem("Maximum (slower, smaller)", "max")
+        self._compression_combo.addItem("Off (faster, larger)", "off")
+        self._compression_combo.setToolTip(
+            "Compression used for new data in repository format version 2.\n"
+            "Automatic lets restic decide whether compression is worthwhile.\n"
+            "Changing this does not recompress data already in the repository."
+        )
+        self._compression_combo.currentIndexChanged.connect(self._emit_changed)
+        compression_layout.addWidget(self._compression_combo)
+        compression_layout.addStretch(1)
+        root.addWidget(compression_box)
+
+        stats_box = QGroupBox("Repository statistics")
+        stats_layout = QVBoxLayout(stats_box)
+        stats_form = QFormLayout()
+        self._stored_size_value = QLabel("—")
+        self._stored_size_value.setToolTip(
+            "Compressed, deduplicated blob data reported by restic stats --mode raw-data."
+        )
+        self._logical_size_value = QLabel("—")
+        self._logical_size_value.setToolTip(
+            "Total size of files across all snapshots, before deduplication or compression."
+        )
+        self._dedup_ratio_value = QLabel("—")
+        self._dedup_ratio_value.setToolTip(
+            "Logical restore size divided by unique uncompressed data in the repository."
+        )
+        self._compression_ratio_value = QLabel("—")
+        stats_form.addRow("Stored data:", self._stored_size_value)
+        stats_form.addRow("Logical restore size:", self._logical_size_value)
+        stats_form.addRow("Deduplication:", self._dedup_ratio_value)
+        stats_form.addRow("Compression:", self._compression_ratio_value)
+        stats_layout.addLayout(stats_form)
+        self._stats_status = QLabel("Refresh to calculate statistics for this repository.")
+        self._stats_status.setWordWrap(True)
+        self._stats_status.setStyleSheet("color: #555;")
+        stats_layout.addWidget(self._stats_status)
+        stats_button_row = QHBoxLayout()
+        self._stats_refresh_button = QPushButton("Refresh statistics")
+        self._stats_refresh_button.clicked.connect(self.stats_refresh_requested.emit)
+        stats_button_row.addWidget(self._stats_refresh_button)
+        stats_button_row.addStretch(1)
+        stats_layout.addLayout(stats_button_row)
+        root.addWidget(stats_box)
         root.addStretch(1)
 
         self._rclone.remotes_listed.connect(self._on_remotes_listed)
@@ -172,6 +235,8 @@ class StoragePage(QWidget):
             self._remote_radio.setChecked(not is_local)
             self._local_path_edit.setText(backend_cfg.local_path)
             self._remote_path_edit.setText(backend_cfg.rclone_path)
+            compression_index = self._compression_combo.findData(backend_cfg.compression)
+            self._compression_combo.setCurrentIndex(max(0, compression_index))
             if backend_cfg.rclone_remote:
                 self.set_remote_name(backend_cfg.rclone_remote)
             self._on_mode_changed()
@@ -189,6 +254,77 @@ class StoragePage(QWidget):
     def refresh_remotes(self) -> None:
         self._on_refresh()
 
+    def set_stats_loading(self) -> None:
+        self._reset_stats_values()
+        self._stats_refresh_button.setEnabled(False)
+        self._stats_refresh_button.setText("Refreshing…")
+        self._stats_status.setText("Scanning all snapshots with restic…")
+
+    def set_stats(self, stats: dict) -> None:
+        self._stats_refresh_button.setEnabled(True)
+        self._stats_refresh_button.setText("Refresh statistics")
+        self._stored_size_value.setText(self._format_size(stats.get("stored_bytes")))
+        self._logical_size_value.setText(self._format_size(stats.get("logical_bytes")))
+        self._dedup_ratio_value.setText(self._format_ratio(stats.get("dedup_ratio")))
+        compression = stats.get("compression_ratio")
+        progress = stats.get("compression_progress")
+        if compression is None:
+            compression_text = "—"
+        elif progress is not None and progress < 100:
+            compression_text = f"{progress:.0f}% complete"
+        else:
+            compression_text = self._format_ratio(compression)
+        self._compression_ratio_value.setText(compression_text)
+        snapshots = int(stats.get("snapshots") or 0)
+        files = int(stats.get("files") or 0)
+        if snapshots:
+            self._stats_status.setText(
+                f"{snapshots:,} snapshot{'s' if snapshots != 1 else ''} · "
+                f"{files:,} file entries across all snapshots"
+            )
+        else:
+            self._stats_status.setText(
+                "No snapshots yet. Run a backup to populate this repository."
+            )
+
+    def set_stats_error(self, message: str) -> None:
+        self._reset_stats_values()
+        self._stats_refresh_button.setEnabled(True)
+        self._stats_refresh_button.setText("Refresh statistics")
+        self._stats_status.setText(f"Could not load statistics: {message}")
+
+    def clear_stats(self) -> None:
+        self._reset_stats_values()
+        self._stats_refresh_button.setEnabled(True)
+        self._stats_refresh_button.setText("Refresh statistics")
+        self._stats_status.setText("Refresh to calculate statistics for this repository.")
+
+    def _reset_stats_values(self) -> None:
+        for label in (
+            self._stored_size_value,
+            self._logical_size_value,
+            self._dedup_ratio_value,
+            self._compression_ratio_value,
+        ):
+            label.setText("—")
+
+    @staticmethod
+    def _format_size(value) -> str:
+        if value is None:
+            return "—"
+        size = float(value)
+        for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+            if abs(size) < 1024:
+                return f"{size:.1f} {unit}"
+            size /= 1024
+        return f"{size:.1f} PiB"
+
+    @staticmethod
+    def _format_ratio(value) -> str:
+        if value is None or value <= 0:
+            return "—"
+        return f"{value:.1f}×"
+
     def save(self):
         backend = Backend.LOCAL if self._local_radio.isChecked() else Backend.RCLONE
         remote = self._remote_combo.currentText() if backend is Backend.RCLONE else ""
@@ -199,4 +335,5 @@ class StoragePage(QWidget):
             "local_path": self._local_path_edit.text().strip(),
             "rclone_remote": remote,
             "rclone_path": self._remote_path_edit.text().strip() or "packrat-backups",
+            "compression": self._compression_combo.currentData() or "auto",
         }

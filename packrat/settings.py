@@ -34,6 +34,7 @@ class BackendConfig:
     local_path: str = os.path.expanduser("~/.local/share/packrat/backups")
     rclone_remote: str = ""
     rclone_path: str = "packrat-backups"
+    compression: str = "auto"
 
 
 @dataclass
@@ -83,6 +84,7 @@ class Settings:
         "local_path",
         "rclone_remote",
         "rclone_path",
+        "backend_compression",
         "schedule_mode",
         "schedule_time",
         "schedule_weekdays",
@@ -205,6 +207,10 @@ class Settings:
         self.backend_cfg.local_path = s.value("local_path", self.backend_cfg.local_path, type=str)
         self.backend_cfg.rclone_remote = s.value("rclone_remote", "", type=str)
         self.backend_cfg.rclone_path = s.value("rclone_path", "packrat-backups", type=str)
+        compression = s.value("backend_compression", "auto", type=str)
+        self.backend_cfg.compression = (
+            compression if compression in ("auto", "max", "off") else "auto"
+        )
         mode = s.value("schedule_mode", ScheduleMode.OFF.value, type=str)
         try:
             self.schedule.mode = ScheduleMode(mode)
@@ -266,6 +272,7 @@ class Settings:
         s.setValue("local_path", self.backend_cfg.local_path)
         s.setValue("rclone_remote", self.backend_cfg.rclone_remote)
         s.setValue("rclone_path", self.backend_cfg.rclone_path)
+        s.setValue("backend_compression", self.backend_cfg.compression)
         s.setValue("schedule_mode", self.schedule.mode.value)
         s.setValue("schedule_time", self.schedule.time)
         s.setValue("schedule_weekdays", _encode_list(self.schedule.weekdays))

@@ -27,6 +27,9 @@ Drive and many other providers.
 - **Change detection** Packrat watches how much of your data changed in each
   backup and warns loudly when a run looks like ransomware encryption or an
   accidental mass edit.
+- **Compression choices** pick automatic, maximum, or no compression for new
+  data; the Storage page also reports stored size, deduplication, and
+  compression ratios from restic's repository statistics.
 - **Verified restores** optionally re-read a sample of the data after each
   backup to prove it restorable, with the result shown in the History page.
 - **Backup preview** see how many files the next backup would upload and how

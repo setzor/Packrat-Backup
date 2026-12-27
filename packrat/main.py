@@ -138,6 +138,7 @@ class MainWindow(QMainWindow):
         self.overview_page.acknowledge_requested.connect(self._on_acknowledge_alert)
         self.folders_page.changed.connect(self._save_folders)
         self.storage_page.changed.connect(self._save_storage)
+        self.storage_page.stats_refresh_requested.connect(self.refresh_repository_stats)
         self.schedule_page.changed.connect(self._save_schedule)
         self.schedule_page.clean_now_requested.connect(self.start_cleanup)
         self.history_page.refresh_requested.connect(self._refresh_history)
@@ -160,6 +161,7 @@ class MainWindow(QMainWindow):
         self.backend.verify_finished.connect(self._on_verify_finished)
         self.backend.operation_finished.connect(self._on_operation_finished)
         self.backend.known_good_tagged.connect(lambda *_: self._refresh_overview())
+        self.backend.repository_stats_finished.connect(self._on_repository_stats_finished)
         self.scheduler.backup_due.connect(self.start_backup)
         self.scheduler.deferred_changed.connect(lambda *_: self._refresh_overview())
 
@@ -431,12 +433,23 @@ class MainWindow(QMainWindow):
         self._refresh_overview()
 
     def _save_storage(self) -> None:
+        try:
+            previous_repo = self.backend.repo_location()
+        except BackendError:
+            previous_repo = ""
         data = self.storage_page.save()
         self.settings.backend_cfg.backend = data["backend"]
         self.settings.backend_cfg.local_path = data["local_path"]
         self.settings.backend_cfg.rclone_remote = data["rclone_remote"]
         self.settings.backend_cfg.rclone_path = data["rclone_path"]
+        self.settings.backend_cfg.compression = data["compression"]
         self.settings.save()
+        try:
+            current_repo = self.backend.repo_location()
+        except BackendError:
+            current_repo = ""
+        if current_repo != previous_repo:
+            self.storage_page.clear_stats()
         self._refresh_overview()
 
     def _save_schedule(self) -> None:
@@ -630,6 +643,30 @@ class MainWindow(QMainWindow):
         if self.settings.last_backup_time != self._snapshots_loaded_after_backup:
             return False
         return True
+
+    def refresh_repository_stats(self) -> None:
+        if self.backend.is_busy():
+            self.storage_page.set_stats_error("Wait for the running operation to finish.")
+            return
+        if not self.backend.is_configured():
+            self.storage_page.set_stats_error("Choose a backup destination first.")
+            return
+        if not self.backend.has_password():
+            self._apply_password_from_store()
+        if not self.backend.has_password():
+            self.storage_page.set_stats_error("The repository password is not available.")
+            return
+        self.storage_page.set_stats_loading()
+        try:
+            self.backend.request_repository_stats()
+        except (BackendError, ResticProcessError) as exc:
+            self.storage_page.set_stats_error(str(exc))
+
+    def _on_repository_stats_finished(self, success: bool, stats: dict, message: str) -> None:
+        if success:
+            self.storage_page.set_stats(stats)
+        else:
+            self.storage_page.set_stats_error(message)
 
     def refresh_snapshots(self) -> None:
         if self.backend.is_busy():
@@ -1037,6 +1074,8 @@ class MainWindow(QMainWindow):
         if self.backend.restic._operation == "ls":
             if self._browser is not None:
                 self._browser.set_loading_text(message)
+            return
+        if self.backend.restic._operation == "stats":
             return
         self.overview_page.set_progress(percent, message)
         if percent >= 0:

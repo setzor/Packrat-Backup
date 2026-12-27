@@ -20,6 +20,7 @@ from .restic import (
     ResticProcessError,
     ResticRunner,
     _clean_stderr,
+    _summarize_repository_stats,
     keep_args_from_settings,
 )
 from .settings import Backend, Settings
@@ -43,6 +44,7 @@ class BackupBackend(QObject):
     verify_finished = pyqtSignal(bool, str)
     dry_run_ready = pyqtSignal(dict)
     known_good_tagged = pyqtSignal(str, bool)  # snapshot_id, success
+    repository_stats_finished = pyqtSignal(bool, dict, str)
 
     def __init__(self, settings: Settings, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -57,12 +59,16 @@ class BackupBackend(QObject):
         self._tag_new_snapshot: str = ""
         self._tag_old_snapshot: str = ""
         self._tag_phase: str = ""
+        self._stats_phase: str = ""
+        self._stats_raw: dict = {}
+        self._stats_restore: dict = {}
         self.restic.finished.connect(self._on_restic_finished)
         self.restic.progress.connect(self.progress)
         self.restic.snapshots_listed.connect(self._on_snapshots)
         self.restic.files_listed.connect(self._on_files)
         self.rclone.remotes_listed.connect(self._on_remotes)
         self.restic.dry_run_ready.connect(self._on_dry_run_ready)
+        self.restic.stats_ready.connect(self._on_stats_mode_ready)
 
     def _backup_excludes(self) -> list:
         excludes = list(self.settings.exclude_patterns)
@@ -306,6 +312,7 @@ class BackupBackend(QObject):
             self._backup_excludes(),
             dry_run=dry_run,
             options=self.cloud_options(),
+            compression=self.settings.backend_cfg.compression,
         )
 
     def run_backup(self) -> None:
@@ -403,6 +410,35 @@ class BackupBackend(QObject):
 
     def list_snapshots(self) -> None:
         self.restic.snapshots(self.repo_location(), self._password, options=self.cloud_options())
+
+    def request_repository_stats(self) -> None:
+        self._stats_raw = {}
+        self._stats_restore = {}
+        self._start_repository_stats_mode("raw-data")
+
+    def _start_repository_stats_mode(self, mode: str) -> None:
+        self._stats_phase = mode
+        try:
+            self.restic.stats(
+                self.repo_location(),
+                self._password,
+                mode,
+                options=self.cloud_options(),
+            )
+        except (BackendError, ResticProcessError):
+            self._clear_repository_stats_request()
+            raise
+
+    def _on_stats_mode_ready(self, stats: dict) -> None:
+        if self._stats_phase == "raw-data":
+            self._stats_raw = stats
+        elif self._stats_phase == "restore-size":
+            self._stats_restore = stats
+
+    def _clear_repository_stats_request(self) -> None:
+        self._stats_phase = ""
+        self._stats_raw = {}
+        self._stats_restore = {}
 
     def list_snapshot_files(self, snapshot_id: str) -> None:
         self.restic.list_files(
@@ -537,6 +573,9 @@ class BackupBackend(QObject):
                 self.operation_finished.emit(pending, False, str(exc))
                 return
         operation = self.restic._operation
+        if operation == "stats" and self._stats_phase:
+            self._on_repository_stats_finished(success, message)
+            return
         if operation == "tag" and self._tag_phase:
             self._on_tag_finished(success, message)
             return
@@ -546,6 +585,37 @@ class BackupBackend(QObject):
             self.verify_finished.emit(success, message)
         else:
             self.operation_finished.emit(operation, success, message)
+
+    def _on_repository_stats_finished(self, success: bool, message: str) -> None:
+        phase = self._stats_phase
+        if not success:
+            self._clear_repository_stats_request()
+            self.repository_stats_finished.emit(False, {}, message)
+            return
+        if phase == "raw-data":
+            if "total_size" not in self._stats_raw:
+                self._clear_repository_stats_request()
+                self.repository_stats_finished.emit(
+                    False, {}, "restic returned invalid raw-data statistics."
+                )
+                return
+            try:
+                self._start_repository_stats_mode("restore-size")
+            except (BackendError, ResticProcessError) as exc:
+                self.repository_stats_finished.emit(False, {}, str(exc))
+            return
+        raw = self._stats_raw
+        restore = self._stats_restore
+        self._clear_repository_stats_request()
+        if "total_size" not in raw or "total_size" not in restore:
+            self.repository_stats_finished.emit(False, {}, "restic returned invalid statistics.")
+            return
+        try:
+            summary = _summarize_repository_stats(raw, restore)
+        except (TypeError, ValueError) as exc:
+            self.repository_stats_finished.emit(False, {}, str(exc))
+            return
+        self.repository_stats_finished.emit(True, summary, "")
 
     def _on_tag_finished(self, success: bool, message: str) -> None:
         """Chain the known-good tag sequence: add new, then remove old (#29)."""

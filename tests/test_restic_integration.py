@@ -5,9 +5,12 @@ import subprocess
 import pytest
 
 from packrat.restic import (
+    Restic,
     ResticRunner,
     _parse_snapshots,
+    _parse_stats,
     _result_message,
+    _summarize_repository_stats,
     keep_args_from_settings,
 )
 from packrat.settings import Settings
@@ -67,6 +70,31 @@ def test_init_backup_snapshots_restore_roundtrip(repo, tmp_path):
     )
     restored = next(p for p in target.rglob("hello.txt") if p.is_file())
     assert restored.read_text() == "hello packrat"
+
+
+def test_repository_stats_json_roundtrip(repo, tmp_path):
+    src = tmp_path / "docs"
+    src.mkdir()
+    (src / "hello.txt").write_text("hello packrat " * 100)
+    subprocess.run(
+        ["restic", "backup", "--repo", repo, str(src)],
+        env=_env(),
+        check=True,
+        capture_output=True,
+    )
+    stats = {}
+    for mode in ("raw-data", "restore-size"):
+        ok, stdout, stderr = Restic.run(
+            ["--repo", repo, "stats", "--mode", mode, "--json"],
+            password="test-password-123",
+        )
+        assert ok is True, stderr
+        stats[mode] = _parse_stats(stdout)
+    summary = _summarize_repository_stats(stats["raw-data"], stats["restore-size"])
+    assert summary["snapshots"] == 1
+    assert summary["stored_bytes"] > 0
+    assert summary["logical_bytes"] > 0
+    assert summary["files"] >= 1
 
 
 def test_parse_snapshots_json():
