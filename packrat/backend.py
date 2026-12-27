@@ -7,6 +7,7 @@ exposes high-level operations used by the UI and the scheduler.
 from __future__ import annotations
 
 import datetime as _dt
+import logging
 import os
 from subprocess import SubprocessError
 from typing import Optional, Tuple
@@ -14,8 +15,16 @@ from typing import Optional, Tuple
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from .rclone import RcloneRunner, config_locked_message, is_config_locked
-from .restic import Restic, ResticRunner, _clean_stderr, keep_args_from_settings
+from .restic import (
+    Restic,
+    ResticProcessError,
+    ResticRunner,
+    _clean_stderr,
+    keep_args_from_settings,
+)
 from .settings import Backend, Settings
+
+log = logging.getLogger(__name__)
 
 
 class BackendError(RuntimeError):
@@ -33,6 +42,7 @@ class BackupBackend(QObject):
     check_finished = pyqtSignal(bool, str)
     verify_finished = pyqtSignal(bool, str)
     dry_run_ready = pyqtSignal(dict)
+    known_good_tagged = pyqtSignal(str, bool)  # snapshot_id, success
 
     def __init__(self, settings: Settings, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -44,6 +54,9 @@ class BackupBackend(QObject):
         self._initing_for_preview = False
         self._repo_probe: Optional[tuple] = None
         self._snapshot_count: Optional[int] = None
+        self._tag_new_snapshot: str = ""
+        self._tag_old_snapshot: str = ""
+        self._tag_phase: str = ""
         self.restic.finished.connect(self._on_restic_finished)
         self.restic.progress.connect(self.progress)
         self.restic.snapshots_listed.connect(self._on_snapshots)
@@ -467,6 +480,35 @@ class BackupBackend(QObject):
             return
         self.restic.verify(self.repo_location(), self._password, mode, options=self.cloud_options())
 
+    def tag_known_good(self, snapshot_id: str) -> None:
+        """Mark a snapshot as the last-known-good restore point (#29 stage 2).
+
+        Adds the ``known-good`` tag to the given snapshot, then removes it
+        from the previously tagged one so exactly one snapshot carries the
+        marker at any time. Runs as two chained async restic calls.
+        """
+        if not snapshot_id or self.is_busy():
+            return
+        old_id = str(self.settings.last_known_good_snapshot or "")
+        if old_id == snapshot_id:
+            return
+        self._tag_new_snapshot = snapshot_id
+        self._tag_old_snapshot = old_id
+        self._tag_phase = "add"
+        try:
+            self.restic.tag(
+                self.repo_location(),
+                self._password,
+                snapshot_id,
+                "known-good",
+                add=True,
+                options=self.cloud_options(),
+            )
+        except (BackendError, ResticProcessError) as exc:
+            log.warning("Could not tag known-good snapshot: %s", exc)
+            self._tag_phase = ""
+            self.known_good_tagged.emit(snapshot_id, False)
+
     def is_busy(self) -> bool:
         return self.restic.is_running() or self.rclone.is_running()
 
@@ -495,12 +537,49 @@ class BackupBackend(QObject):
                 self.operation_finished.emit(pending, False, str(exc))
                 return
         operation = self.restic._operation
+        if operation == "tag" and self._tag_phase:
+            self._on_tag_finished(success, message)
+            return
         if operation == "check":
             self.check_finished.emit(success, message)
         elif operation == "verify":
             self.verify_finished.emit(success, message)
         else:
             self.operation_finished.emit(operation, success, message)
+
+    def _on_tag_finished(self, success: bool, message: str) -> None:
+        """Chain the known-good tag sequence: add new, then remove old (#29)."""
+        new_id = self._tag_new_snapshot
+        old_id = self._tag_old_snapshot
+        phase = self._tag_phase
+        if not success:
+            log.warning("Known-good tag %s failed: %s", phase, message)
+            self._tag_phase = ""
+            self._tag_new_snapshot = ""
+            self._tag_old_snapshot = ""
+            self.known_good_tagged.emit(new_id, False)
+            return
+        if phase == "add" and old_id and old_id != new_id:
+            self._tag_phase = "remove"
+            try:
+                self.restic.tag(
+                    self.repo_location(),
+                    self._password,
+                    old_id,
+                    "known-good",
+                    add=False,
+                    options=self.cloud_options(),
+                )
+                return
+            except (BackendError, ResticProcessError) as exc:
+                log.warning("Could not remove old known-good tag: %s", exc)
+        self._tag_phase = ""
+        self._tag_new_snapshot = ""
+        self._tag_old_snapshot = ""
+        self.settings.last_known_good_snapshot = new_id
+        self.settings.save()
+        log.info("Tagged snapshot %s as known-good", new_id[:12])
+        self.known_good_tagged.emit(new_id, True)
 
     def _on_snapshots(self, snapshots: list) -> None:
         self._snapshot_count = len(snapshots)

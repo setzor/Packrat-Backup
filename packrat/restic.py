@@ -248,6 +248,25 @@ class ResticRunner(QObject):
         """
         self._launch(repo, password, self._check_args(read_data), "verify", options=options)
 
+    def tag(
+        self,
+        repo: str,
+        password: str,
+        snapshot_id: str,
+        tag: str,
+        add: bool = True,
+        options: Optional[dict] = None,
+    ) -> None:
+        """Add or remove a tag on a snapshot (#29 stage 2: known-good marker)."""
+        action = "--add" if add else "--remove"
+        self._launch(
+            repo,
+            password,
+            ["tag", action, tag, snapshot_id],
+            "tag",
+            options=options,
+        )
+
     # ------------------------------------------------------------------ plumbing
     def _on_stdout(self, proc: QProcess) -> None:
         data = bytes(proc.readAllStandardOutput()).decode("utf-8", errors="replace")
@@ -686,6 +705,7 @@ _FAILURE_LABELS = {
     "restore": "Restore",
     "prune": "Cleanup",
     "check": "Integrity check",
+    "tag": "Snapshot tagging",
 }
 
 
@@ -702,6 +722,7 @@ def _result_message(
         "restore": "Restore complete",
         "prune": "Cleanup complete",
         "check": "Integrity check",
+        "tag": "Snapshot tagged",
     }
     if success:
         success_labels = {"check": "Integrity check passed"}

@@ -135,6 +135,7 @@ class MainWindow(QMainWindow):
         self.overview_page.restore_requested.connect(self._goto_restore)
         self.overview_page.verify_requested.connect(self.start_check)
         self.overview_page.preview_requested.connect(self.start_preview)
+        self.overview_page.acknowledge_requested.connect(self._on_acknowledge_alert)
         self.folders_page.changed.connect(self._save_folders)
         self.storage_page.changed.connect(self._save_storage)
         self.schedule_page.changed.connect(self._save_schedule)
@@ -158,6 +159,7 @@ class MainWindow(QMainWindow):
         self.backend.dry_run_ready.connect(self._on_dry_run_ready)
         self.backend.verify_finished.connect(self._on_verify_finished)
         self.backend.operation_finished.connect(self._on_operation_finished)
+        self.backend.known_good_tagged.connect(lambda *_: self._refresh_overview())
         self.scheduler.backup_due.connect(self.start_backup)
         self.scheduler.deferred_changed.connect(lambda *_: self._refresh_overview())
 
@@ -182,6 +184,9 @@ class MainWindow(QMainWindow):
         self.scheduler.set_paused(self.settings.schedule_paused)
         self.scheduler.set_guards(self.settings.skip_on_battery, self.settings.skip_on_metered)
         self.scheduler.set_busy_check(lambda: self.job.is_running() or self.backend.is_busy())
+        self.scheduler.set_alert_check(
+            lambda: self.settings.change_alert_pending and self.settings.pause_on_change_alert
+        )
         self.scheduler.start()
         update_autostart(self.settings.run_at_startup)
         self._run_missed_backup_catchup()
@@ -468,6 +473,7 @@ class MainWindow(QMainWindow):
         self.settings.verify_after_backup = data["verify_after_backup"]
         self.settings.change_detection = data["change_detection"]
         self.settings.changed_files_threshold = data["changed_files_threshold"]
+        self.settings.pause_on_change_alert = data["pause_on_change_alert"]
         self.settings.precache_snapshots = data["precache_snapshots"]
         self.settings.save()
         update_autostart(self.settings.run_at_startup)
@@ -1174,6 +1180,41 @@ class MainWindow(QMainWindow):
         self.schedule_page.load(self.settings.schedule, paused=paused)
         self._refresh_overview()
 
+    def _on_acknowledge_alert(self) -> None:
+        """Clear a pending change alert and resume scheduled backups (#29 stage 2)."""
+        if not self.settings.change_alert_pending:
+            return
+        known_good = str(self.settings.last_known_good_snapshot or "")
+        message = (
+            "Scheduled backups will resume.\n\n"
+            "If the changes were unexpected (ransomware, accidental deletion), "
+            "restore from the last-known-good snapshot before the next backup runs."
+        )
+        if known_good:
+            message += f"\n\nLast-known-good snapshot: {known_good[:12]} (tagged known-good)."
+        answer = QMessageBox.question(
+            self,
+            "Acknowledge unusual changes",
+            "You are acknowledging the unusual-changes alert.\n\n" + message,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.settings.change_alert_pending = False
+        self.settings.last_change_status = ""
+        self.settings.save()
+        log_run(
+            "change-acknowledged",
+            True,
+            "User acknowledged the unusual-changes alert; scheduled backups resume.",
+            _dt.datetime.now().isoformat(timespec="seconds"),
+        )
+        self.scheduler.recompute()
+        self._refresh_overview()
+        self._refresh_history()
+        self.tray.show_message("Packrat Backup", "Alert acknowledged. Scheduled backups resumed.")
+
     def _refresh_overview(self, running: bool = False) -> None:
         last_dt = None
         if self.settings.last_backup_time:
@@ -1229,6 +1270,17 @@ class MainWindow(QMainWindow):
             badge_label=status["label"],
             verified=verified_text,
             change_status=self.settings.last_change_status,
+        )
+        alert_reason = ""
+        if self.settings.change_alert_pending:
+            from .change_detect import latest_result
+
+            latest = latest_result() or {}
+            alert_reason = str(latest.get("reason") or "")
+        self.overview_page.set_alert(
+            self.settings.change_alert_pending,
+            reason=alert_reason,
+            known_good=self.settings.last_known_good_snapshot,
         )
         self.tray.set_state(
             running=running,

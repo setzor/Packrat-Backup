@@ -28,6 +28,7 @@ def test_preferences_page_roundtrip(qapp):
         "verify_after_backup": "sample",
         "change_detection": True,
         "changed_files_threshold": 35,
+        "pause_on_change_alert": True,
     }
 
     page._close_to_tray_check.setChecked(True)
@@ -43,6 +44,7 @@ def test_preferences_page_roundtrip(qapp):
         "verify_after_backup": "sample",
         "change_detection": True,
         "changed_files_threshold": 35,
+        "pause_on_change_alert": True,
     }
 
 
