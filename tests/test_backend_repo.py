@@ -106,7 +106,7 @@ def test_run_backup_backs_up_when_remote_repo_exists(backend, monkeypatch):
     monkeypatch.setattr(
         ResticRunner,
         "backup",
-        lambda self, repo, password, folders, excludes, dry_run=False, options=None: (
+        lambda self, repo, password, folders, excludes, dry_run=False, options=None, compression="auto": (
             launched.append((repo, dry_run))
         ),
     )

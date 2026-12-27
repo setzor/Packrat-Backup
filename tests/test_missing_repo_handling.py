@@ -112,7 +112,9 @@ def _existing_repo_probe(monkeypatch):
 def _capture_backup(monkeypatch):
     launched = []
 
-    def fake_backup(self, repo, password, folders, excludes, dry_run=False, options=None):
+    def fake_backup(
+        self, repo, password, folders, excludes, dry_run=False, options=None, compression="auto"
+    ):
         launched.append({"repo": repo, "dry_run": dry_run})
 
     monkeypatch.setattr(ResticRunner, "backup", fake_backup)
@@ -202,8 +204,8 @@ def test_start_preview_creates_repo_before_estimating(window, monkeypatch):
     monkeypatch.setattr(
         ResticRunner,
         "backup",
-        lambda self, repo, password, folders, excludes, dry_run=False, options=None: ops.append(
-            ("backup", dry_run)
+        lambda self, repo, password, folders, excludes, dry_run=False, options=None, compression="auto": (
+            ops.append(("backup", dry_run))
         ),
     )
 

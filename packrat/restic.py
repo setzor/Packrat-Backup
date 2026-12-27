@@ -38,6 +38,7 @@ class ResticRunner(QObject):
     snapshots_listed = pyqtSignal(list)  # parsed restic snapshots
     files_listed = pyqtSignal(list)  # parsed restic ls nodes
     dry_run_ready = pyqtSignal(dict)  # parsed restic backup --dry-run summary
+    stats_ready = pyqtSignal(dict)
 
     prune_stats_ready = pyqtSignal(dict)  # parsed restic prune stats
 
@@ -161,8 +162,9 @@ class ResticRunner(QObject):
         excludes: List[str],
         dry_run: bool = False,
         options: Optional[dict] = None,
+        compression: str = "auto",
     ) -> None:
-        args = ["backup", "--json"]
+        args = ["backup", "--json", "--compression", compression]
         if dry_run:
             args.append("--dry-run")
         for pattern in excludes:
@@ -173,6 +175,17 @@ class ResticRunner(QObject):
 
     def snapshots(self, repo: str, password: str, options: Optional[dict] = None) -> None:
         self._launch(repo, password, ["snapshots", "--json"], "snapshots", options=options)
+
+    def stats(self, repo: str, password: str, mode: str, options: Optional[dict] = None) -> None:
+        if mode not in ("raw-data", "restore-size"):
+            raise ValueError(f"Unsupported restic stats mode: {mode}")
+        self._launch(
+            repo,
+            password,
+            ["stats", "--mode", mode, "--json"],
+            "stats",
+            options=options,
+        )
 
     def restore(
         self,
@@ -423,6 +436,8 @@ class ResticRunner(QObject):
             self.snapshots_listed.emit(_parse_snapshots(stdout))
         elif self._operation == "ls" and success:
             self.files_listed.emit(_parse_ls_nodes(stdout))
+        elif self._operation == "stats" and success:
+            self.stats_ready.emit(_parse_stats(stdout))
         elif self._operation == "dry-run":
             self.dry_run_ready.emit(_parse_dry_run_summary(stdout))
         elif self._operation == "prune" and success:
@@ -602,6 +617,38 @@ def _parse_dry_run_summary(stdout: str) -> dict:
     return {}
 
 
+def _parse_stats(stdout: str) -> dict:
+    for line in reversed(stdout.splitlines()):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict) and "total_size" in parsed:
+            return parsed
+    return {}
+
+
+def _summarize_repository_stats(raw: dict, restore: dict) -> dict:
+    stored = int(raw.get("total_size") or 0)
+    unique = int(raw.get("total_uncompressed_size") or 0)
+    logical = int(restore.get("total_size") or 0)
+    compression = raw.get("compression_ratio")
+    progress = raw.get("compression_progress")
+    return {
+        "stored_bytes": stored,
+        "unique_bytes": unique,
+        "logical_bytes": logical,
+        "dedup_ratio": logical / unique if logical > 0 and unique > 0 else None,
+        "compression_ratio": float(compression) if compression is not None else None,
+        "compression_progress": float(progress) if progress is not None else None,
+        "snapshots": int(raw.get("snapshots_count") or restore.get("snapshots_count") or 0),
+        "files": int(restore.get("total_file_count") or 0),
+    }
+
+
 def _parse_ls_nodes(stdout: str) -> List[dict]:
     """Parse `restic ls --json` nodes, normalising the name to a full path.
 
@@ -706,6 +753,7 @@ _FAILURE_LABELS = {
     "prune": "Cleanup",
     "check": "Integrity check",
     "tag": "Snapshot tagging",
+    "stats": "Repository statistics",
 }
 
 
@@ -723,6 +771,7 @@ def _result_message(
         "prune": "Cleanup complete",
         "check": "Integrity check",
         "tag": "Snapshot tagged",
+        "stats": "Repository statistics updated",
     }
     if success:
         success_labels = {"check": "Integrity check passed"}
