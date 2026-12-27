@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..humanize import format_snapshot_time
+from ..humanize import format_snapshot_time, snapshot_timestamp
 from ..restic import _human_size
 
 
@@ -234,8 +234,9 @@ class RestorePage(QWidget):
                 continue
             row = self._table.rowCount()
             self._table.insertRow(row)
-            when_item = QTableWidgetItem(format_snapshot_time(str(snapshot.get("time", ""))))
-            when_item.setData(Qt.ItemDataRole.UserRole, str(snapshot.get("time", "")))
+            raw_when = str(snapshot.get("time", ""))
+            when_item = _SortableItem(format_snapshot_time(raw_when))
+            when_item.setData(Qt.ItemDataRole.UserRole, snapshot_timestamp(raw_when))
             self._table.setItem(row, 0, when_item)
             self._table.setItem(row, 1, QTableWidgetItem(_folders_text(snapshot)))
             size_item = _SortableItem(_size_text(snapshot))

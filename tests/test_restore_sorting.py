@@ -47,12 +47,37 @@ def test_when_column_sorts_chronologically(qapp):
     page = RestorePage()
     page.set_snapshots(
         [
-            _snap("2026-10-03T10:00:00", 1, "cccc3333"),
-            _snap("2026-10-01T10:00:00", 1, "aaaa1111"),
+            _snap("2026-12-06T14:55:00", 1, "dec6"),
+            _snap("2026-11-22T06:47:00", 1, "nov22"),
+            _snap("2026-11-06T06:47:00", 1, "nov6"),
         ]
     )
     page._table.sortItems(0, Qt.SortOrder.AscendingOrder)
-    assert page._table.item(0, 3).text() == "aaaa1111"
+    assert [page._table.item(row, 3).text() for row in range(3)] == [
+        "nov6",
+        "nov22",
+        "dec6",
+    ]
+    page._table.sortItems(0, Qt.SortOrder.DescendingOrder)
+    assert [page._table.item(row, 3).text() for row in range(3)] == [
+        "dec6",
+        "nov22",
+        "nov6",
+    ]
+
+
+def test_when_column_normalizes_timezones_and_nanoseconds(qapp):
+    page = RestorePage()
+    page.set_snapshots(
+        [
+            _snap("2026-12-06T13:30:00.123456789Z", 1, "utc"),
+            _snap("2026-12-06T14:55:00.987654321+02:00", 1, "offset"),
+        ]
+    )
+    page._table.sortItems(0, Qt.SortOrder.AscendingOrder)
+    assert [page._table.item(row, 3).text() for row in range(2)] == ["offset", "utc"]
+    assert page._table.item(0, 0).text() == "6 Dec 2026, 14:55"
+    assert page._table.item(1, 0).text() == "6 Dec 2026, 13:30"
 
 
 def test_sorting_enabled_after_population(qapp):
