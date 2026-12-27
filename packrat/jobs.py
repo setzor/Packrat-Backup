@@ -125,7 +125,8 @@ class BackupJob(QObject):
             self.settings.last_backup_time = now.isoformat(timespec="seconds")
             self._analyze_changes()
             self.settings.save()
-            notify("Packrat Backup", "Backup finished successfully.")
+            if self.settings.last_change_status != "suspicious":
+                notify("Packrat Backup", "Backup finished successfully.")
         elif operation == "backup" and message != "Stopped by user.":
             notify_error("Packrat Backup", f"Backup failed: {message}")
         elif operation == "restore" and success:
@@ -153,4 +154,7 @@ class BackupJob(QObject):
             _dt.datetime.now().isoformat(timespec="seconds"),
         )
         if report.status == "suspicious":
+            self.settings.change_alert_pending = True
             notify_error("Packrat Backup", f"Unusual changes detected! {report.reason}")
+        elif report.status == "ok" and self.backend.last_snapshot_id:
+            self.backend.tag_known_good(self.backend.last_snapshot_id)

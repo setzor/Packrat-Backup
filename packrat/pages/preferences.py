@@ -150,7 +150,8 @@ class PreferencesPage(QWidget):
         root.addWidget(verify_box)
 
         change_box = QGroupBox("Change detection")
-        change_layout = QHBoxLayout(change_box)
+        change_layout = QVBoxLayout(change_box)
+        threshold_row = QHBoxLayout()
         self._change_check = QCheckBox("Warn when a backup changes more than:")
         self._change_check.setToolTip(
             "After each backup, Packrat compares how many files changed against "
@@ -159,13 +160,25 @@ class PreferencesPage(QWidget):
             "of silently backing up the damage."
         )
         self._change_check.stateChanged.connect(self._on_changed)
-        change_layout.addWidget(self._change_check)
+        threshold_row.addWidget(self._change_check)
         self._change_spin = QSpinBox()
         self._change_spin.setRange(5, 100)
         self._change_spin.setSuffix("% of files")
         self._change_spin.valueChanged.connect(self._on_changed)
-        change_layout.addWidget(self._change_spin)
-        change_layout.addStretch(1)
+        threshold_row.addWidget(self._change_spin)
+        threshold_row.addStretch(1)
+        change_layout.addLayout(threshold_row)
+        self._pause_on_alert_check = QCheckBox(
+            "Pause scheduled backups until an unusual-changes alert is acknowledged"
+        )
+        self._pause_on_alert_check.setToolTip(
+            "When Packrat flags a backup as suspicious, scheduled backups stop "
+            "until you acknowledge the alert on the Overview page. This keeps "
+            "retention pruning from burying your last-known-good snapshot under "
+            "new (potentially encrypted) backups."
+        )
+        self._pause_on_alert_check.stateChanged.connect(self._on_changed)
+        change_layout.addWidget(self._pause_on_alert_check)
         root.addWidget(change_box)
 
         setup_box = QGroupBox("Setup")
@@ -215,6 +228,9 @@ class PreferencesPage(QWidget):
         self._change_spin.blockSignals(True)
         self._change_spin.setValue(int(settings.changed_files_threshold))
         self._change_spin.blockSignals(False)
+        self._pause_on_alert_check.blockSignals(True)
+        self._pause_on_alert_check.setChecked(settings.pause_on_change_alert)
+        self._pause_on_alert_check.blockSignals(False)
 
     def save(self):
         return {
@@ -227,4 +243,5 @@ class PreferencesPage(QWidget):
             "verify_after_backup": self._verify_combo.currentData(),
             "change_detection": self._change_check.isChecked(),
             "changed_files_threshold": self._change_spin.value(),
+            "pause_on_change_alert": self._pause_on_alert_check.isChecked(),
         }

@@ -130,6 +130,7 @@ class Scheduler(QObject):
         self._skip_on_metered = False
         self._block_active = False
         self._busy_check = None
+        self._alert_check = None
 
     def set_guards(self, skip_on_battery: bool, skip_on_metered: bool) -> None:
         self._skip_on_battery = bool(skip_on_battery)
@@ -142,6 +143,15 @@ class Scheduler(QObject):
         dropped, so the backup runs right after the current one ends.
         """
         self._busy_check = check
+
+    def set_alert_check(self, check) -> None:
+        """Provide a callable returning True while a change alert is unacknowledged.
+
+        When an alert is pending, due slots are held (not dropped) so the
+        known-good snapshot is not buried under new backups by retention
+        pruning. The backup fires once the alert is acknowledged (#29).
+        """
+        self._alert_check = check
 
     def config(self) -> ScheduleConfig:
         return self._config
@@ -192,6 +202,17 @@ class Scheduler(QObject):
             return
         if now < self._next_run:
             return
+        if self._alert_check is not None:
+            try:
+                alert = bool(self._alert_check())
+            except Exception:
+                alert = False
+            if alert:
+                if not self._block_active:
+                    log.info("Change alert unacknowledged; holding scheduled backup")
+                    self._block_active = True
+                    self.deferred_changed.emit(True)
+                return
         if self._busy_check is not None:
             try:
                 busy = bool(self._busy_check())

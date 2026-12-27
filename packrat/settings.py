@@ -113,6 +113,9 @@ class Settings:
         "change_detection",
         "changed_files_threshold",
         "last_change_status",
+        "change_alert_pending",
+        "last_known_good_snapshot",
+        "pause_on_change_alert",
     )
 
     def __init__(self) -> None:
@@ -154,6 +157,9 @@ class Settings:
         self.change_detection: bool = True
         self.changed_files_threshold: int = 35
         self.last_change_status: str = ""
+        self.change_alert_pending: bool = False
+        self.last_known_good_snapshot: str = ""
+        self.pause_on_change_alert: bool = True
         self._load()
 
     def _expand(self, path: str) -> str:
@@ -244,6 +250,9 @@ class Settings:
         self.change_detection = to_bool(s.value("change_detection", True, type=bool))
         self.changed_files_threshold = s.value("changed_files_threshold", 35, type=int)
         self.last_change_status = s.value("last_change_status", "", type=str)
+        self.change_alert_pending = to_bool(s.value("change_alert_pending", False, type=bool))
+        self.last_known_good_snapshot = s.value("last_known_good_snapshot", "", type=str)
+        self.pause_on_change_alert = to_bool(s.value("pause_on_change_alert", True, type=bool))
 
     def save(self) -> None:
         s = self._settings
@@ -287,6 +296,9 @@ class Settings:
         s.setValue("change_detection", self.change_detection)
         s.setValue("changed_files_threshold", self.changed_files_threshold)
         s.setValue("last_change_status", self.last_change_status)
+        s.setValue("change_alert_pending", self.change_alert_pending)
+        s.setValue("last_known_good_snapshot", self.last_known_good_snapshot)
+        s.setValue("pause_on_change_alert", self.pause_on_change_alert)
         s.sync()
 
     def add_folder(self, path: str) -> None:

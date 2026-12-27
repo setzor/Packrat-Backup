@@ -71,6 +71,7 @@ class OverviewPage(QWidget):
     restore_requested = pyqtSignal()
     verify_requested = pyqtSignal()
     preview_requested = pyqtSignal()
+    acknowledge_requested = pyqtSignal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -93,6 +94,28 @@ class OverviewPage(QWidget):
             mascot.setPixmap(mascot_pixmap)
         header.addWidget(mascot)
         root.addLayout(header)
+
+        self._alert_banner = QFrame()
+        self._alert_banner.setFrameShape(QFrame.Shape.StyledPanel)
+        self._alert_banner.setStyleSheet(
+            "QFrame { background: #fdecea; border: 1px solid #e74c3c; border-radius: 6px; }"
+        )
+        alert_layout = QHBoxLayout(self._alert_banner)
+        alert_layout.setContentsMargins(16, 12, 16, 12)
+        self._alert_label = QLabel("")
+        self._alert_label.setWordWrap(True)
+        self._alert_label.setStyleSheet("color: #c0392b; font-weight: 600;")
+        alert_layout.addWidget(self._alert_label, 1)
+        self._acknowledge_button = QPushButton("Acknowledge")
+        self._acknowledge_button.setMinimumHeight(36)
+        self._acknowledge_button.setToolTip(
+            "Confirm you have seen this alert and reviewed the changes.\n"
+            "Scheduled backups resume once acknowledged."
+        )
+        self._acknowledge_button.clicked.connect(self.acknowledge_requested.emit)
+        alert_layout.addWidget(self._acknowledge_button)
+        self._alert_banner.setVisible(False)
+        root.addWidget(self._alert_banner)
 
         self._status_label = QLabel("")
         self._status_label.setWordWrap(True)
@@ -206,6 +229,19 @@ class OverviewPage(QWidget):
         if status == "skipped":
             return "No comparison yet"
         return "\u2014"
+
+    def set_alert(self, pending: bool, reason: str = "", known_good: str = "") -> None:
+        """Show or hide the unacknowledged change-alert banner (#29 stage 2)."""
+        self._alert_banner.setVisible(pending)
+        if not pending:
+            return
+        text = "Unusual changes detected in the last backup."
+        if reason:
+            text = f"Unusual changes detected: {reason}"
+        text += " Scheduled backups are paused until you acknowledge this alert."
+        if known_good:
+            text += "\nLast-known-good snapshot: " + known_good[:12] + " (tagged known-good)."
+        self._alert_label.setText(text)
 
     def clear_progress(self) -> None:
         self._progress_bar.setVisible(False)
