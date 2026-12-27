@@ -90,6 +90,8 @@ class MainWindow(QMainWindow):
         self._ls_snapshot_id: str = ""
         self._cleanup_after_stop: bool = False
         self._quitting: bool = False
+        self._backup_progress_percent: Optional[int] = None
+        self._backup_progress_message = ""
         self._started_version = __version__
         self._upgrade_prompted = False
         self.setWindowTitle(APP_NAME)
@@ -136,6 +138,7 @@ class MainWindow(QMainWindow):
         self.overview_page.verify_requested.connect(self.start_check)
         self.overview_page.preview_requested.connect(self.start_preview)
         self.overview_page.acknowledge_requested.connect(self._on_acknowledge_alert)
+        self.overview_page.badge_clicked.connect(self._on_badge_clicked)
         self.folders_page.changed.connect(self._save_folders)
         self.storage_page.changed.connect(self._save_storage)
         self.storage_page.stats_refresh_requested.connect(self.refresh_repository_stats)
@@ -492,6 +495,17 @@ class MainWindow(QMainWindow):
         update_autostart(self.settings.run_at_startup)
 
     # ------------------------------------------------------------------ actions
+    def _confirm_action(self, title: str, text: str, action_label: str) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(title)
+        box.setText(text)
+        action = box.addButton(action_label, QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.exec()
+        return box.clickedButton() is action
+
     def start_backup(self) -> None:
         if self.job.is_running():
             return
@@ -952,6 +966,8 @@ class MainWindow(QMainWindow):
         self.overview_page.clear_progress()
         self.restore_page.clear_restore_progress()
         if self.job._starting_operation == "backup":
+            self._backup_progress_percent = None
+            self._backup_progress_message = "Starting…"
             self.overview_page.set_backup_running(True)
             self.restore_page.set_enabled_state(True)
             self.tray.set_state(running=True, status_text="Backup running…")
@@ -1059,6 +1075,9 @@ class MainWindow(QMainWindow):
             log.info("Removed interrupted-upload tmp files")
 
     def _on_progress(self, percent: int, message: str) -> None:
+        if self.backend.restic._operation == "backup":
+            self._backup_progress_percent = percent
+            self._backup_progress_message = message
         if self.backend.restic._operation == "restore":
             self.restore_page.set_restore_progress(percent, message)
             return
@@ -1219,26 +1238,100 @@ class MainWindow(QMainWindow):
         self.schedule_page.load(self.settings.schedule, paused=paused)
         self._refresh_overview()
 
+    def _on_badge_clicked(self, label: str) -> None:
+        if label == "Backups are up to date":
+            next_backup = next_run_time(self.settings.schedule)
+            next_text = describe_future(next_backup) if next_backup else "not scheduled"
+            QMessageBox.information(
+                self,
+                "Packrat Backup",
+                "All good — your backups are up to date.\n\n"
+                f"Last backup: {self._last_backup_text()}.\n"
+                f"Next backup: {next_text}.",
+            )
+        elif label == "Running":
+            percent = self._backup_progress_percent
+            if percent is None or percent < 0:
+                progress = self._backup_progress_message or "Starting…"
+            else:
+                progress = f"{percent}%"
+                if self._backup_progress_message:
+                    progress += f" — {self._backup_progress_message}"
+            QMessageBox.information(
+                self,
+                "Packrat Backup",
+                f"Backup in progress.\n\n{progress}\n\n"
+                "You can close this message while the backup continues.",
+            )
+        elif label == "Backups paused":
+            if self._confirm_action(
+                "Resume scheduled backups",
+                "Scheduled backups are paused.\n\nResume them now?",
+                "Resume",
+            ):
+                self._on_tray_pause(False)
+        elif label == "Not backed up yet":
+            if (
+                not self.settings.first_run_done
+                or not self.settings.folders
+                or not self.backend.is_configured()
+            ):
+                self._run_first_run_wizard()
+            else:
+                self._confirm_backup_now("No completed backup was found.")
+        elif label == "Missed a scheduled backup":
+            self._confirm_backup_now("A scheduled backup slot was missed.")
+        elif label == "Last backup is getting old":
+            self._confirm_backup_now("The last backup is more than 3 days old.")
+        elif label == "Backup overdue":
+            if self.settings.schedule.mode is ScheduleMode.OFF:
+                reason = "No backup has completed in over 14 days."
+            else:
+                reason = (
+                    "At least two scheduled backup slots have passed since the "
+                    "last completed backup."
+                )
+            self._confirm_backup_now(reason)
+        elif label == "Unusual changes detected!":
+            self._on_acknowledge_alert()
+
+    def _last_backup_text(self) -> str:
+        raw = str(self.settings.last_backup_time or "")
+        if not raw:
+            return "never"
+        try:
+            parsed = _dt.datetime.fromisoformat(raw)
+        except ValueError:
+            return raw
+        return parsed.strftime("%Y-%m-%d %H:%M")
+
+    def _confirm_backup_now(self, reason: str) -> None:
+        text = f"{reason}\n\nLast backup: {self._last_backup_text()}.\n\nBack up now?"
+        if self._confirm_action("Packrat Backup", text, "Back Up Now"):
+            self.start_backup()
+
+    def _change_alert_reason(self) -> str:
+        from .change_detect import latest_result
+
+        latest = latest_result() or {}
+        return str(latest.get("reason") or "")
+
     def _on_acknowledge_alert(self) -> None:
         """Clear a pending change alert and resume scheduled backups (#29 stage 2)."""
         if not self.settings.change_alert_pending:
             return
         known_good = str(self.settings.last_known_good_snapshot or "")
-        message = (
-            "Scheduled backups will resume.\n\n"
-            "If the changes were unexpected (ransomware, accidental deletion), "
-            "restore from the last-known-good snapshot before the next backup runs."
-        )
+        reason = self._change_alert_reason()
+        message = "Unusual changes were detected in the last backup."
+        if reason:
+            message += f"\n\n{reason}"
         if known_good:
             message += f"\n\nLast-known-good snapshot: {known_good[:12]} (tagged known-good)."
-        answer = QMessageBox.question(
-            self,
-            "Acknowledge unusual changes",
-            "You are acknowledging the unusual-changes alert.\n\n" + message,
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+        message += (
+            "\n\nReview the changes before acknowledging this alert."
+            "\nAcknowledging clears the warning and allows scheduled backups to resume."
         )
-        if answer != QMessageBox.StandardButton.Yes:
+        if not self._confirm_action("Acknowledge unusual changes", message, "Acknowledge"):
             return
         self.settings.change_alert_pending = False
         self.settings.last_change_status = ""
@@ -1312,10 +1405,7 @@ class MainWindow(QMainWindow):
         )
         alert_reason = ""
         if self.settings.change_alert_pending:
-            from .change_detect import latest_result
-
-            latest = latest_result() or {}
-            alert_reason = str(latest.get("reason") or "")
+            alert_reason = self._change_alert_reason()
         self.overview_page.set_alert(
             self.settings.change_alert_pending,
             reason=alert_reason,
