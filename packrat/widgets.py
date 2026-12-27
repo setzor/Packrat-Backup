@@ -80,6 +80,8 @@ class FolderListEditor(QWidget):
 class StatusBadge(QLabel):
     """Small coloured status pill used on the overview page."""
 
+    clicked = pyqtSignal()
+
     _STYLES = {
         "ok": "background-color: #2ebd59; color: white;",
         "warn": "background-color: #e6a123; color: white;",
@@ -92,6 +94,8 @@ class StatusBadge(QLabel):
         self, text: str = "", state: str = "idle", parent: Optional[QWidget] = None
     ) -> None:
         super().__init__(text, parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Click for details and available actions.")
         self.set_state(state)
 
     def set_state(self, state: str) -> None:
@@ -99,6 +103,11 @@ class StatusBadge(QLabel):
         self.setStyleSheet(style + " border-radius: 9px; padding: 2px 10px; font-weight: bold;")
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.adjustSize()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
 
 
 def human_size(num: float) -> str:

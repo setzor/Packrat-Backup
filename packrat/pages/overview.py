@@ -72,6 +72,7 @@ class OverviewPage(QWidget):
     verify_requested = pyqtSignal()
     preview_requested = pyqtSignal()
     acknowledge_requested = pyqtSignal()
+    badge_clicked = pyqtSignal(str)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -84,6 +85,7 @@ class OverviewPage(QWidget):
         self._title = QLabel("Your data is protected")
         self._title.setStyleSheet("font-size: 22px; font-weight: 600;")
         self._badge = StatusBadge("Not backed up yet", "warn")
+        self._badge.clicked.connect(lambda: self.badge_clicked.emit(self._badge.text()))
         title_block.addWidget(self._title)
         title_block.addWidget(self._badge)
         header.addLayout(title_block)
@@ -206,6 +208,7 @@ class OverviewPage(QWidget):
             self._badge.setText("Running")
         else:
             self._title.setText("Your data is protected")
+        self._badge.setToolTip(f"{self._badge.text()}\nClick for details and available actions.")
 
     def set_progress(self, percent: int, message: str) -> None:
         if percent < 0:
