@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import re
 from typing import Optional
 
 
@@ -60,13 +61,38 @@ def describe_future(when: Optional[_dt.datetime], now: Optional[_dt.datetime] = 
     return f"on {when.strftime('%-d %b')} at {when.strftime('%H:%M')}"
 
 
+def _parse_snapshot_time(value: str) -> Optional[_dt.datetime]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    match = re.match(r"^(.*?\.\d{6})\d*(Z|[+-]\d{2}:?\d{2})?$", text)
+    if match:
+        text = match.group(1) + (match.group(2) or "")
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        return _dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def snapshot_timestamp(value: str) -> float:
+    """Numeric chronological sort key for a restic snapshot timestamp."""
+    parsed = _parse_snapshot_time(value)
+    if parsed is None:
+        return float("-inf")
+    try:
+        return parsed.timestamp()
+    except (OverflowError, OSError, ValueError):
+        return float("-inf")
+
+
 def format_snapshot_time(value: str) -> str:
     """'2026-09-28T12:34:56.123456+02:00' -> '28 Sep 2026, 12:34'."""
     if not value:
         return "unknown date"
-    try:
-        parsed = _dt.datetime.fromisoformat(value)
-    except ValueError:
+    parsed = _parse_snapshot_time(value)
+    if parsed is None:
         return value
     return parsed.strftime("%-d %b %Y, %H:%M")
 
