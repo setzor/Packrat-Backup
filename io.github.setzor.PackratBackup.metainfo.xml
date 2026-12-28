@@ -30,6 +30,9 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.7" date="2026-12-28">
+      <description><p>Feature release: change detection stage 2 tags the latest clean snapshot as known-good and pauses scheduled backups when a suspicious run is detected until you acknowledge the alert, so retention pruning cannot bury the known-good restore point — the Overview page shows a red alert banner with the detection reason, the known-good snapshot ID, and an Acknowledge button. Also new: the restic compression setting and repository stats are exposed, dashboard status pills are clickable, and Restore page snapshot dates now sort chronologically.</p></description>
+    </release>
     <release version="0.4.6" date="2026-12-06">
       <description><p>Packaging release: RPM, DEB and AppImage builds are now attached to the GitHub release automatically when a version tag is pushed, and a Flatpak bundle (KDE runtime, bundled restic and rclone) is built and attached the same way. No functional changes since 0.4.5.</p></description>
     </release>

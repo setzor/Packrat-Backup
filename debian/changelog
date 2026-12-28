@@ -1,3 +1,12 @@
+packrat (0.4.7-1) unstable; urgency=medium
+
+  * Change detection stage 2: tag the latest clean snapshot as known-good, and pause scheduled backups on a suspicious run until acknowledged so pruning cannot bury the known-good restore point (issue #29, PR #118)
+  * Expose restic compression setting and repository stats (issue #25, PR #119)
+  * Fix chronological sorting of Restore snapshot dates (PR #120)
+  * Add click actions for dashboard status pills (PR #121)
+
+ -- Packrat Backup contributors <setzor@users.noreply.github.com>  Mon, 28 Dec 2026 08:00:00 +0000
+
 packrat (0.4.6-1) unstable; urgency=medium
 
   * Release assets (RPM, DEB, AppImage) are now uploaded to the GitHub release automatically on tag push, and a Flatpak bundle is built and attached the same way (PR #117)

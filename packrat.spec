@@ -1,5 +1,5 @@
 Name:           packrat
-Version:        0.4.6
+Version:        0.4.7
 Release:        1%{?dist}
 Summary:        A KDE Plasma/Qt native backup application with OneDrive/Google Drive support
 Packager:       setzor <setzor@users.noreply.github.com>
@@ -73,6 +73,11 @@ appstream-util validate-relax %{buildroot}%{_metainfodir}/io.github.setzor.Packr
 
 
 %changelog
+* Mon Dec 28 2026 Packrat Backup contributors <setzor@users.noreply.github.com> - 0.4.7-1
+- Change detection stage 2: tag the latest clean snapshot as known-good, and pause scheduled backups on a suspicious run until acknowledged so pruning cannot bury the known-good restore point (issue #29, PR #118)
+- Expose restic compression setting and repository stats (issue #25, PR #119)
+- Fix chronological sorting of Restore snapshot dates (PR #120)
+- Add click actions for dashboard status pills (PR #121)
 * Sat Dec 06 2026 Packrat Backup contributors <setzor@users.noreply.github.com> - 0.4.6-1
 - Release assets (RPM, DEB, AppImage) are now uploaded to the GitHub release automatically on tag push, and a Flatpak bundle is built and attached the same way (PR #117)
 * Sat Dec 06 2026 Packrat Backup contributors <setzor@users.noreply.github.com> - 0.4.5-1
